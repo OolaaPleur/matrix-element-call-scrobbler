@@ -70,7 +70,9 @@ export function loadConfig(configPath = CONFIG_FILE, stored: Stored = loadStored
   const src = table(data["sources"]);
   const em = table(data["emitters"]);
   const ql = table(data["quality"]);
-  const dbPath = String(table(data["storage"])["db_path"] ?? "data/scrobbler.db");
+  const dbPathSetting = table(data["storage"])["db_path"];
+  // default: next to the rest of the bot's data; a path from the config is relative to the install folder, like in the Python version
+  const dbPath = typeof dbPathSetting === "string" ? dbPathSetting : join(DATA_DIR, "scrobbler.db");
 
   const cfg: Config = {
     lastfmApiKey: String(stored["lastfm_api_key"] ?? ""),

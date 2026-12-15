@@ -273,9 +273,10 @@ describe("scrobbler end to end", () => {
     assert.equal(fake.of("track.scrobble").length, before);
     assert.equal(fake.of("track.updateNowPlaying").length, nowBefore, "history is not announced as now playing again");
     assert.ok(p.lines.some((l) => l.includes("first sync of this device")));
+    assert.ok(p.lines.filter((l) => l.includes("Received track_")).length >= 4, "the history was fed through the handler again (and ignored by finished_plays)");
   });
 
-  it("a play whose finish came after the lookback window is still not doubled when finished_plays was kept", async () => {
+  it("a play started before a restart and finished during the downtime is scrobbled once", async () => {
     // started in history, the finish arrives live
     const id = `split-${uniq("")}`;
     await musicU.send(r1, { play_id: id, artist: "Split", track: "Split Play", duration_s: 120, source: "youtube_music", metadata_quality: "high", started_at: Math.floor(Date.now() / 1000), call_participants: [alice.userId] }, STARTED);

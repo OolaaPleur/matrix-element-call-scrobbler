@@ -1,10 +1,10 @@
 .git/
 .github/
 .claude/
-.venv/
-venv/
-__pycache__/
-*.pyc
+node_modules/
+test/
+docs/
+systemd/
 config/config.toml
 data/
 logs/

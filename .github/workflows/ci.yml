@@ -14,22 +14,23 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Set up Python
-        uses: actions/setup-python@v7
+      - name: Set up Node
+        uses: actions/setup-node@v6
         with:
-          python-version: "3.11"
+          node-version: "24"
 
-      - name: Install Python deps
+      - name: Install
         run: |
-          python -m pip install --upgrade pip
-          # requirements.txt has matrix-bot-common as a sibling editable checkout
-          grep -v '^-e ' requirements.txt > /tmp/requirements.txt
-          pip install -r /tmp/requirements.txt "matrix-bot-common @ https://github.com/OolaaPleur/matrix-element-call-common/archive/refs/heads/master.tar.gz"
+          npm ci --ignore-scripts
+          npm rebuild @matrix-org/matrix-sdk-crypto-nodejs --ignore-scripts=false
 
-      - name: Checks
-        run: |
-          python -m compileall -q *.py scrobblers
-          python -c "import bot, commands, event_handler, linking, play_tracker, storage, scrobblers.lastfm"
+      - name: Type check
+        run: npm run typecheck
+
+      # The tests that need a throwaway Synapse or the old Python bot (test/e2e, test/migration, the
+      # parity checks) skip themselves here; run `npm test` locally with them (see CLAUDE.md).
+      - name: Unit tests
+        run: npm run test:unit
 
   docker:
     needs: checks

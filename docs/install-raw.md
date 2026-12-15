@@ -2,36 +2,34 @@
 
 [← README](../README.md)
 
-Requires Python 3.11+.
+Requires Node.js 24 or newer (`node --version`). There is no build step: Node runs the TypeScript source directly.
 
 ```bash
-# The shared library must be cloned next to this repo
-git clone https://github.com/OolaaPleur/matrix-element-call-common
 git clone https://github.com/OolaaPleur/matrix-element-call-scrobbler
 cd matrix-element-call-scrobbler
 
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt   # resolves ../matrix-element-call-common automatically
+npm ci
+# Some setups turn npm install scripts off (ignore-scripts=true). The crypto library needs its script
+# to fetch the native library, so run it by hand then:
+npm rebuild @matrix-org/matrix-sdk-crypto-nodejs --ignore-scripts=false
 
 cp config/config.example.toml config/config.toml
 nano config/config.toml           # settings (optional, the defaults work)
-python scripts/setup.py
-python main.py
+node src/setup.ts
+node src/main.ts
 ```
 
-> [!NOTE]
-> `requirements.txt` references `../matrix-element-call-common` (the [shared library](https://github.com/OolaaPleur/matrix-element-call-common)). Both repos must be cloned into the same parent directory.
+Logs go to `logs/scrobbler.log` (INFO and up, rotating, 10 MB × 5 files) and to standard output. SIGTERM/Ctrl+C stop the bot cleanly. Exit code 78 means "not set up yet" or "the access token was rejected": run `node src/setup.ts` again.
 
-Logs go to `logs/scrobbler.log` (INFO and up, rotating, 10 MB × 5 files). SIGTERM/Ctrl+C stop the bot cleanly.
+To change setup's answers later, stop the bot and run `node src/setup.ts` again. To restore the cross-signing keys only: `node src/restore_keys.ts`, then restart the bot.
 
-To change setup's answers later, stop the bot and run `python scripts/setup.py` again. To restore the cross-signing keys only: `python -m matrix_bot_common.restore_keys`, then restart the bot.
+Upgrading an install of the Python version: [Upgrading from the Python version](../README.md#upgrading-from-the-python-version). `git pull`, `npm ci`, `node src/setup.ts`; the old `.venv` and Python files are not needed any more (keep them until the new version has worked for a while, in case you go back).
 
-Windows: not tested. The bot is plain Python, so the same steps should work in PowerShell (`.venv\Scripts\Activate.ps1` instead of `source .venv/bin/activate`); reports welcome.
+Windows: not tested. The bot is plain Node, so the same steps should work in PowerShell; reports welcome.
 
 ## systemd user service
 
-To keep it running, `~/.config/systemd/user/matrix-scrobbler.service` (adjust the paths to where you cloned it):
+To keep it running, `~/.config/systemd/user/matrix-scrobbler.service` (adjust the paths to where you cloned it and where `node` is):
 
 ```ini
 [Unit]
@@ -41,10 +39,10 @@ Wants=network-online.target
 
 [Service]
 WorkingDirectory=%h/matrix-element-call-scrobbler
-ExecStart=%h/matrix-element-call-scrobbler/.venv/bin/python main.py
-Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/node src/main.ts
 Restart=on-failure
 RestartSec=30
+RestartPreventExitStatus=78
 
 [Install]
 WantedBy=default.target

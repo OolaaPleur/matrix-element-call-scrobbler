@@ -4,90 +4,79 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-A Matrix bot (`matrix-nio` + E2EE) that listens for custom room events from a companion music bot and scrobbles tracks to Last.fm on behalf of linked users. It runs as a standalone async Python process.
+A Matrix bot (`@vector-im/matrix-bot-sdk` + E2EE) that listens for custom room events from a companion music bot and scrobbles tracks to Last.fm on behalf of linked users. It runs as one TypeScript process on Node 24 (`node src/main.ts`, no build step; `erasableSyntaxOnly`: no enums or constructor parameter properties). It was a Python/matrix-nio bot until the `bot-sdk` rewrite; the Python code is on tag `v1.0.0` / the old `master`.
 
 ## Running
 
 ```bash
-# ../matrix-element-call-common must be cloned as a sibling directory first
-# Install dependencies (Python 3.11+)
-pip install -r requirements.txt
+npm ci
+npm rebuild @matrix-org/matrix-sdk-crypto-nodejs --ignore-scripts=false   # when npm has ignore-scripts=true: fetches the native lib
 
-# One-time setup: login, IDs, Last.fm and storage keys, cross-signing keys (config is optional)
-python scripts/setup.py
+# One-time setup: login (new device), IDs, Last.fm and storage keys, cross-signing (config is optional)
+node src/setup.ts
 
-# Run
-python main.py
+node src/main.ts
 ```
 
-**Docker:** `Dockerfile` + `docker-compose.yml` mirror the music bot's: `python:3.14-slim`, deps in `/opt/venv`, `matrix-bot-common` from the GitHub tarball (`COMMON_URL` build arg; the `-e ../` line of `requirements.txt` is filtered out), uid 10001, `BOT_IN_DOCKER=1` (setup.py picks its "start the bot" hint by it), volumes for `/app/data` and `/app/logs` with fixed names `scrobbler_data` / `scrobbler_logs` (`name:` in compose, since 2026-11-27, so they don't depend on the clone folder), `./config` mounted read-only. CI (`.github/workflows/ci.yml`) compiles/imports the modules and publishes `ghcr.io/oolaapleur/matrix-element-call-scrobbler` (`latest`, last tag, sha; amd64+arm64) on every push to `master`. `main.py` cancels the bot on SIGTERM/SIGINT and `ScrobblerBot.run` closes storage in a `finally`: as PID 1 SIGTERM has no default action, and an open aiosqlite connection's non-daemon thread kept the process alive after a cancel during start-up.
+Exit codes: 0 clean stop; **78** = not set up yet / bad config / the access token was rejected (401) (`RestartPreventExitStatus=78` in the unit: restarting can't help); 1 = crash.
 
-Logs go to `logs/scrobbler.log` (INFO and up — `aiosqlite`/`peewee`/`nio` DEBUG used to fill 10 MB every two days; rotating, 10 MB × 5). The `data/` directory holds the SQLite DB, device ID, crypto store, and access token — all auto-created on first run.
+**Docker:** `Dockerfile` + `docker-compose.yml`: `node:24-slim`, `npm ci --omit=dev --ignore-scripts=false`, uid 10001 (same as the Python image), `BOT_IN_DOCKER=1` (the setup picks its "start the bot" hint by it), volumes `/app/data` and `/app/logs` with fixed names `scrobbler_data` / `scrobbler_logs`, `./config` mounted read-only. CI (`.github/workflows/ci.yml`) type-checks, runs `npm run test:unit` and publishes `ghcr.io/oolaapleur/matrix-element-call-scrobbler` (`latest`, last tag, sha; amd64+arm64) on every push to `master`.
+
+Logs go to `logs/scrobbler.log` (INFO and up, rotating, 10 MB x 5) and stdout. Env: `LOG_LEVEL=DEBUG`, `SCROBBLER_DATA_DIR`, `SCROBBLER_CONFIG`, `SCROBBLER_LOG_DIR`, `MATRIX_HOMESERVER` (override), `SCROBBLER_DECRYPT_RETRY_DELAYS` (seconds, default `1,3,8,20,60`), `LASTFM_API_URL` + `NAVI_REFUSE_REAL_LASTFM=1` (tests), `CROSS_SIGNING_ALLOW_RESET=1`.
+
+## Files
+
+| File | What |
+|---|---|
+| `src/matrix.ts` | **The only file that imports the SDK.** `MatrixPort` (several rooms, invites, history, send encrypted-or-plain, plain `m.reaction`), `BotClient` (hardened sync loop), logging with secret redaction + rotating file, `SerialQueue`/`TaskRunner`. Derived from navi-anki's, multi-room; meant to be reused by musicbot |
+| `src/main.ts` | wiring, signals, exit codes |
+| `src/bot.ts` | `ScrobblerBot`: event routing (EventHandler), commands, auto-accept invites, replay after start, retry of undecryptable events, `markdownToHtml` |
+| `src/play_tracker.ts` | `PlayTracker`: `track_started` / `track_finished`, thresholds, queue drain with backoff, abandoned-play sweep |
+| `src/storage.ts` | `node:sqlite`, same schema as Python; Fernet-encrypted session keys |
+| `src/fernet.ts` | Fernet on `node:crypto`, byte-compatible with Python's `cryptography` |
+| `src/lastfm.ts` | Last.fm API (signed POSTs, `LastFmError` / `ScrobbleIgnored`) |
+| `src/linking.ts`, `src/commands.ts` | `!fm ...` |
+| `src/config.ts`, `src/toml.ts` | `config/config.toml` (own small TOML reader, tested against Python's `tomllib`), `data/credentials.json` |
+| `src/cross_signing.ts` | port of `matrix_bot_common/cross_signing.py` (Ed25519 on `node:crypto`): the bot signs its device on every start |
+| `src/restore_keys.ts` | port of `matrix_bot_common/restore_keys.py` (secret storage / recovery key) |
+| `src/setup.ts`, `src/prompt.ts` | setup + migration from the Python version |
+
+## Data layout (`data/`)
+
+Shared with the Python version, untouched by this one: `credentials.json` (Last.fm keys, `encryption_key`, `owners`, `music_bots`, the Python login), `scrobbler.db`, `cross_signing_keys.json` (read, and rewritten by `restore_keys`), `crypto_store/`, `device_id`. New: `bot-sdk/` (`credentials.json` = the SDK login, `crypto/`, `sync-storage.json`). Rolling back to Python needs only the Python files, which this version never modifies. **Never run two processes on one `data/`** (two on a crypto store break Olm sessions).
 
 ## Architecture
 
-### Event flow (the core loop)
+### Event flow
 
-The companion music bot emits two custom Matrix room events:
-- `dev.elementcall.musicbot.track_started` — fired when a track begins playing; carries artist/track/album/duration, a UUID `play_id`, and the list of current call participants
-- `dev.elementcall.musicbot.track_finished` — fired when a track ends; carries `play_id`, `played_s`, `reason` (`"finished"` | `"skipped"` | `"stopped"` | `"error"`), and `eligible_participants` (users present for both start and finish)
+The companion music bot emits `dev.elementcall.musicbot.track_started` (artist/track/album/duration, UUID `play_id`, `call_participants`) and `track_finished` (`play_id`, `played_s`, `reason` finished|skipped|stopped|error, `eligible_participants`).
 
-`EventHandler` (`event_handler.py`) dispatches these to `PlayTracker` (`play_tracker.py`).
+`PlayTracker.onTrackStarted`: filters (`shouldAcceptTrack`), inserts a `play_state` row per linked, non-blacklisted participant, fires `now_playing` (skipped for events replayed after a restart whose track is over). `onTrackFinished`: ignores finished `play_id`s, applies the Last.fm threshold (`played_s >= 30` and `>= duration/2` or `>= 240`), and `Storage.finishPlay` queues scrobbles + deletes `play_state` + records `finished_plays` in **one transaction** (replay safe). The drain loop retries with `BACKOFF = [60, 300, 1800, 7200, 21600]`, classifies by Last.fm error code (9 = unlink + notice in the room; 6/7 and ignored scrobbles = drop, `ignoredMessage` code 5 = retry; 29 ends the pass). The sweep loop drops `play_state` older than `2 * duration + grace` (unknown duration = 1 h).
 
-### PlayTracker state machine
+**Events are handled one after the other** (`SerialQueue`), in sync order: a `track_finished` must not overtake its `track_started`. Callbacks never throw into the SDK.
 
-`on_track_started`: inserts a `play_state` row for each linked, non-blacklisted participant; fires a `now_playing` update to Last.fm immediately (skipped for events replayed after a restart whose track is already over).
+### Start-up (`ScrobblerBot.start`)
 
-`on_track_finished`: ignores play_ids already in `finished_plays`; reads `play_state` rows for that `play_id` (same room), checks the Last.fm threshold (`played_s >= 30` and `played_s >= duration/2` or `>= 240`), and enqueues a `scrobble_queue` row for eligible users. Queueing, deleting the `play_state` rows and recording the play_id in `finished_plays` happen in one transaction (`Storage.finish_play`), so replays can't scrobble twice.
+`prepare()` (whoami check, crypto, device keys up) -> `ensureCrossSigning` -> sync (first batch awaited) -> `replayRecentTimeline` (up to 500 events per joined room within `recovery_lookback_hours`, decrypted, oldest first; idempotent through `finished_plays`) -> background loops. The first sync of a fresh device is **history**: track events older than the lookback and all commands in it are ignored (`meta.history`).
 
-Two background asyncio tasks run continuously:
-- **drain loop** (`_drain_once`): polls `scrobble_queue` on a timer, submits to Last.fm, retries with exponential backoff (`BACKOFF = [60, 300, 1800, 7200, 21600]`), drops after 5 failures. Errors are classified by the Last.fm error code in the JSON body (`LastFmError`, `scrobblers/lastfm.py`), not by the HTTP status: code 9 (invalid session) unlinks the user (disabling let `!fm on` re-enable the dead key) and posts a notice to the room stored in `scrobble_queue.room_id`; codes 6/7 (invalid parameters) and an ignored scrobble (`ScrobbleIgnored`, except ignoredMessage code 5 = daily limit, which is retried) drop the row; 29 (rate limit) also ends the drain pass; everything else (outages, rate limit, bad/suspended API key, network) is retried. Before 2026-11-25 any "403" in the error text disabled the user — which an API-key problem would have done to everyone — and the notice never went out (the queue had no `room_id` column; `Storage.open()` adds it to old databases).
-- **sweep loop**: deletes `play_state` rows that are older than `2 * duration_s + grace_seconds` (catches tracks the bot missed a `track_finished` for); a play with unknown duration (0) counts as `UNKNOWN_DURATION_S` = 1 h, otherwise it was swept within minutes
+### Encryption
 
-### Storage (`storage.py`)
+The SDK can't request missing room keys. Undecryptable events from allowed senders are retried for ~90 s (`retryDecrypt`); the restart replay catches the rest. A new device only has keys of megolm sessions shared after it appeared. `MatrixPort.send` encrypts in an encrypted room and refuses to send in clear when the room's encryption state can't be read; plain rooms get plain events. Reactions (none used now) go out as plain `m.reaction` like Element does.
 
-Single `aiosqlite` connection. Last.fm session keys are encrypted at rest with Fernet. Schema tables:
-- `linked_accounts` — Matrix user ↔ Last.fm session key
-- `pending_links` — in-flight OAuth tokens (between `!fm link` and `!fm confirm`)
-- `play_state` — in-flight plays (cleared on `track_finished` or sweep)
-- `scrobble_queue` — durable retry queue
-- `recently_scrobbled` — last scrobble per user, used by `!fm love`
-- `room_blacklist` — per-user room opt-outs
-- `finished_plays` — play_ids whose `track_finished` was handled (replay idempotency), pruned after `recovery_lookback_hours`
+### Commands
 
-### Scrobbler interface (`scrobblers/base.py`)
+`!fm link | confirm | unlink | on | off | status | love | ignore here | unignore here | help`, in `commands.ts` / `linking.ts`; only plain `m.text` events starting with `!fm`.
 
-`Scrobbler` is a `Protocol` with `now_playing`, `scrobble`, `love`, `start_linking`, `finalize_linking`. Only `LastFmScrobbler` is implemented; the protocol is designed to accommodate ListenBrainz later.
+### Filtering (`shouldAcceptTrack`)
 
-### Bot startup sequence (`bot.py`)
+`[emitters] allowed_user_ids` (checked against `event.sender`, never `content.emitter`; `["*"]` = all), `[sources] allowed/denied`, `[quality] require_high`, empty artist/track dropped, no `play_id` dropped. `call_participants` must be non-empty for anything to scrobble.
 
-1. Open storage → setup `AsyncClient` with E2EE store → login (the saved token from `data/credentials.json`) → upload/query keys
-   - Setup: `scripts/setup.py` (one run, idempotent) logs in once (token → `credentials.json`, device → `data/device_id`; password not stored) and writes `data/credentials.json` (homeserver, user_id, owners, music_bots, lastfm_api_key/shared_secret, encryption_key; 0600), then restores cross-signing keys via `matrix_bot_common.restore_keys`. Once every step is done it offers a change pass (other account: logs in to the new one first, then logs the old device out and moves per-account files to `data/previous-account-<ts>/`, DB kept; owners; music bots; Last.fm API key; restore keys again); the storage key is never changeable. `Config` takes the login and keys from `credentials.json` only (no config override, no password login in the bot: a missing token means "run setup.py"); the optional `config/config.toml` can replace the owners (`auto_accept_room_invites_from`) and music bots (`[emitters] allowed_user_ids`)
-2. Register callbacks: `AutoAccept` (`auto_accept.py`) handles room invites from the `auto_accept_room_invites_from` allowlist. The bot doesn't take part in SAS verification (an auto-accepting SAS removed 2026-11-27: it confirmed emoji nobody compared); users verify it from the bot's own Element session.
-3. Initial `sync(full_state=True)` → replay recent timeline: up to 500 recent events per room (`room_messages`, decrypted by nio) **within `recovery_lookback_hours`** (by `server_timestamp`), oldest first, both `track_started` and `track_finished` through the normal `EventHandler` — the first sync after a long downtime is "limited" and drops older events. `finished_plays` makes it idempotent.
+## Tests (`npm test`)
 
-**Event callbacks must never raise**: nio stores the sync token before running callbacks and doesn't catch their exceptions, so a failing callback silently loses the rest of that sync batch. `_on_room_message`/`_on_unknown_event` catch everything; a failed `!fm` command answers with the error.
-4. Start background tasks → enter `sync_forever` loop with exponential backoff on errors
+- `test/unit.test.ts`, `test/parity.test.ts`: Fernet, TOML, signing, Markdown, help text, the real-DB decryption, and 12 **differential scenarios** that run the Python `PlayTracker`/`Storage` (`test/py/scenario.py`) and the TS port side by side with a fake Last.fm and compare calls, messages and every table. They need the old Python checkout (`SCROBBLER_PY_DIR`, default `~/scripts/e2ee-element-bots/matrix-element-call-scrobbler`, read only) and skip without it. `test/unit.test.ts` also reads a **copy** of the real DB from `SCROBBLER_FIXTURES` (`~/foss-prep/navi-ts/fixtures/scrobbler/`).
+- `test/e2e.test.ts`: a real bot process on the throwaway Synapse (container `navi-ts-synapse`, `podman start navi-ts-synapse`, 127.0.0.1:18008), fake Last.fm, test music bot + humans, encrypted rooms. `test/migration.test.ts`: builds an old install with the Python bot, a matrix-nio stand-in for the music bot, runs the migration, rollback. **Never point these at a real homeserver or the real Last.fm** (`NAVI_REFUSE_REAL_LASTFM=1` is set by the tests). `podman stop navi-ts-synapse` afterwards.
+- In test assertions on secrets use `assert.ok(cond)`, not `assert.match(secret, ...)`: a failure prints the actual value.
 
-### User-facing commands
+## Upgrading from the Python version
 
-All commands begin with `!fm` and are handled by `CommandRouter` → `LinkingManager`. The linking flow is a standard Last.fm OAuth token dance: `!fm link` gets a token and returns the auth URL; `!fm confirm` exchanges the token for a session key.
-
-## Device Verification
-
-The bot signs its own device with the account's cross-signing keys (`data/cross_signing_keys.json`) on every start, via `matrix_bot_common.cross_signing:ensure_cross_signing()` in `_setup_e2ee`. `setup.py` gets the keys from secret storage with the recovery key (`matrix_bot_common.restore_keys`); a fresh account gets new keys from the bot. Users verify the bot (green shield) by comparing emoji with the bot's own Element session: see the README.
-
-## Filtering (`play_tracker.py:_should_accept_track`)
-
-Before inserting a `play_state` row, incoming `track_started` events are filtered by:
-- `[emitters] allowed_user_ids` — allowlist of Matrix user IDs allowed to emit events, checked against `event.sender` for both `track_started` and `track_finished` (`["*"]` = all). Until 2026-11-25 it compared `content.emitter.user_id`, which the sender writes itself, so any room member could fake plays; set it to the music bot's user ID (this deployment's value is in `CLAUDE.local.md`, not committed)
-- `[sources] allowed` / `denied` — allowlist/denylist of source strings (`"youtube"`, `"youtube_music"`, `"other"`)
-- `[quality] require_high` — if true, only accept events where `metadata_quality == "high"` (artist/track from YouTube metadata tags, not title-parsed)
-- Empty artist or track always drops the event
-
-## Key design constraints
-
-- `share_group_session` is called before every `room_send` with `ignore_unverified_devices=True`, matching the musicbot approach — messages are encrypted but device verification is not enforced.
-- Replies are written in a small Markdown subset (`**bold**`, `` `code` ``, newlines) and sent with an HTML `formatted_body` built by `bot.markdown_to_html`; `body` keeps the Markdown as the plain-text fallback.
-- The `play_id` is the unit of idempotency. `INSERT OR IGNORE` on `play_state` and checking for existing rows in `on_track_finished` make duplicate events safe.
-- `call_participants` in `track_started` must be non-empty for any scrobbles to happen — if the companion musicbot is restarted while a call is in progress, it must re-seed its participant state before emitting events.
+See the README. The setup detects `data/credentials.json` / `data/crypto_store` without `data/bot-sdk/`, logs in a new device (password once: prompt, `SCROBBLER_BOT_PASSWORD` or stdin), signs it with `data/cross_signing_keys.json`, leaves the Python files alone, resumes after an interruption (the login is saved before anything else), and prints how to remove the old device.

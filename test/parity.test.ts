@@ -122,7 +122,7 @@ describe("PlayTracker + Storage: Python and TS give the same result", { skip: HA
       // delays are "next attempt minus now", measured a moment apart
       const norm = (x: Record<string, unknown>): Record<string, unknown> => {
         const t = (x["tables"] as Record<string, unknown[][]>)["scrobble_queue"] as unknown[][];
-        for (const row of t) row[9] = Math.round((row[9] as number) / 5) * 5;
+        for (const row of t) row[9] = Math.round((row[9] as number) / 5) * 5 || 0; // (|| 0: no -0)
         return x;
       };
       assert.deepEqual(norm(ts), norm(py));

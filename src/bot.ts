@@ -43,6 +43,7 @@ export class ScrobblerBot {
   private readonly pendingMegolm = new Map<string, { roomId: string; events: RawEvent[] }>();
   private readonly decryptDelays: number[];
   private stopped = false;
+  private skippedUndecryptable = 0;
 
   private readonly matrix: MatrixPort;
   private readonly cfg: Config;
@@ -83,7 +84,10 @@ export class ScrobblerBot {
   private onRoomEvent(roomId: string, ev: RawEvent, meta: RoomEventMeta): void {
     if (this.stopped) return;
     if (ev.type === "m.room.encrypted") {
-      this.onUndecrypted(roomId, ev);
+      // History of a fresh device and events older than the lookback were never going to be read
+      const old = (ev.origin_server_ts ?? 0) < Date.now() - this.cfg.recoveryLookbackHours * 3600_000;
+      if (meta.history || old) this.skippedUndecryptable++;
+      else this.onUndecrypted(roomId, ev);
       return;
     }
     this.queue.push(`event:${ev.event_id}`, () => this.handleEvent(roomId, ev, meta));
@@ -246,6 +250,7 @@ export class ScrobblerBot {
     await this.matrix.start();
     await this.replayRecentTimeline();
 
+    if (this.skippedUndecryptable) log.info(`${this.skippedUndecryptable} old event(s) in the first sync can't be decrypted (no key on this device); not retried`);
     this.tracker.startBackgroundTasks(this.cfg.queueDrainIntervalSeconds, this.cfg.abandonedSweepIntervalSecs);
     log.info("Scrobbler bot running. Syncing…");
   }
