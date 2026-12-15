@@ -2,14 +2,6 @@
 config/config.toml
 data/
 logs/
-
-# Python
-__pycache__/
-*.pyc
-*.pyo
-.venv/
-venv/
-*.egg-info/
-
-# Claude Code local settings
+node_modules/
 .claude/
+CLAUDE.local.md
