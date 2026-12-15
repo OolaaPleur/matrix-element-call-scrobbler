@@ -1,6 +1,0 @@
-matrix-nio[e2e]>=0.21.0
--e ../matrix-element-call-common
-aiohttp>=3.9.0
-aiosqlite>=0.19.0
-cryptography>=41.0.0
-PyNaCl>=1.5.0
