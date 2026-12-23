@@ -37,8 +37,9 @@ The bot runs from the prebuilt image `ghcr.io/oolaapleur/matrix-element-call-scr
 git clone https://github.com/OolaaPleur/matrix-element-call-scrobbler
 cd matrix-element-call-scrobbler
 
+# optional, only to change settings (the defaults work without this file):
 cp config/config.example.toml config/config.toml
-nano config/config.toml          # settings (optional, the defaults work)
+nano config/config.toml
 
 docker compose run --rm -it scrobbler node src/setup.ts   # asks for the values above
 docker compose up -d             # start the bot
@@ -77,8 +78,9 @@ Git, WSL 2 and Docker Desktop are set up as in the music bot's [Prerequisites on
 git clone https://github.com/OolaaPleur/matrix-element-call-scrobbler
 Set-Location .\matrix-element-call-scrobbler
 
+# optional, only to change settings (the defaults work without this file):
 Copy-Item .\config\config.example.toml .\config\config.toml
-notepad .\config\config.toml     # settings (optional, the defaults work)
+notepad .\config\config.toml
 
 docker compose run --rm -it scrobbler node src/setup.ts
 docker compose up -d
