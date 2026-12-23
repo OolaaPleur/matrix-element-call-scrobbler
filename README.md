@@ -158,7 +158,7 @@ Without Docker (see [docs/install-raw.md](docs/install-raw.md)): `git pull`, `np
 
 When the new version works, remove the Python version's device: in Element, logged in as the bot, Settings → Sessions → the old `scrobbler` session (its ID is in `data/device_id`) → Sign out. The setup prints the ID.
 
-**Going back to the Python version** (before you remove its device): stop the new bot and start the old one again. With Docker, pin the last Python image in `docker-compose.yml` (`image: ghcr.io/oolaapleur/matrix-element-call-scrobbler:v1.0.0`, the version tag from before the rewrite) and `docker compose up -d`; without Docker, `git checkout v1.0.0` (the Python code) and start the old unit. Its `data/` files are untouched and the database is shared, so plays queued by either version are not lost. Never run both at the same time.
+**Going back to the Python version** (before you remove its device): stop the new bot and start the old one again. With Docker, pin the last Python image in `docker-compose.yml` (`image: ghcr.io/oolaapleur/matrix-element-call-scrobbler:944b27a4f8008487fd405f3a9a6beb4fe7514a61`) and `docker compose up -d`; without Docker, `git checkout v1.0.0` (the Python code) and start the old unit. Its `data/` files are untouched and the database is shared, so plays queued by either version are not lost. Never run both at the same time.
 
 Good to know: the first start of the new device only has the room keys shared after it appeared. The music bot's current key session is shared with it when the music bot sends its next message; if the first track after the switch is missed, that is why.
 
