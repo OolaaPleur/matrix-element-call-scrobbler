@@ -46,7 +46,7 @@ async function main(): Promise<void> {
     return void (await shutdown(78, "configuration"));
   }
   if (!credentialsExist(SDK_DIR)) {
-    log.error(`No login at ${credentialsPath(SDK_DIR)}. Run the setup first: node src/setup.ts (see "Upgrading from the Python version" in the README if you ran the Python bot before).`);
+    log.error(`No login at ${credentialsPath(SDK_DIR)}. Run the setup first: ${process.env["BOT_IN_DOCKER"] ? "docker compose run --rm -it scrobbler node src/setup.ts" : "node src/setup.ts"} (see "Upgrading from the Python version" in the README if you ran the Python bot before).`);
     return void (await shutdown(78, "not logged in"));
   }
 
