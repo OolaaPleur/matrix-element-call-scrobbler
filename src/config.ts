@@ -95,7 +95,7 @@ export function loadConfig(configPath = CONFIG_FILE, stored: Stored = loadStored
     ["lastfm_api_key", cfg.lastfmApiKey], ["lastfm_shared_secret", cfg.lastfmSharedSecret], ["encryption_key", cfg.encryptionKey],
   ].filter(([, v]) => !v).map(([k]) => k);
   if (missing.length) {
-    throw new ConfigError(`Missing in data/credentials.json: ${missing.join(", ")}. Run the setup first (node src/setup.ts, see the README).`);
+    throw new ConfigError(`Missing in data/credentials.json: ${missing.join(", ")}. Run the setup first: ${process.env["BOT_IN_DOCKER"] ? "docker compose run --rm -it scrobbler node src/setup.ts" : "node src/setup.ts"} (see the README).`);
   }
   return cfg;
 }
