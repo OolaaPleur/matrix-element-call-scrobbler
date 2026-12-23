@@ -23,7 +23,7 @@ Logs go to `logs/scrobbler.log` (INFO and up, rotating, 10 MB × 5 files) and to
 
 To change setup's answers later, stop the bot and run `node src/setup.ts` again. To restore the cross-signing keys only: `node src/restore_keys.ts`, then restart the bot.
 
-Upgrading an install of the Python version: [Upgrading from the Python version](../README.md#upgrading-from-the-python-version). `git pull`, `npm ci`, `node src/setup.ts`; the old `.venv` and Python files are not needed any more (keep them until the new version has worked for a while, in case you go back).
+Upgrading an install of the Python version: [Upgrading from the Python version](upgrading.md#upgrading-from-the-python-version). `git pull`, `npm ci`, `node src/setup.ts`; the old `.venv` and Python files are not needed any more (keep them until the new version has worked for a while, in case you go back).
 
 Windows: not tested. The bot is plain Node, so the same steps should work in PowerShell; reports welcome.
 

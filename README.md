@@ -9,7 +9,7 @@ A Matrix bot that scrobbles what [matrix-element-call-musicbot](https://github.c
 
 - [How It Works](#how-it-works)
 - [Setup](#setup) · [optional settings](#optional-settings) · [without Docker](docs/install-raw.md)
-- [Upgrading from the Python version](#upgrading-from-the-python-version)
+- [Upgrading from the Python version](docs/upgrading.md)
 - [User Commands](#user-commands)
 - [Access and Filters](#access-and-filters)
 - [Device Verification](#device-verification)
@@ -56,7 +56,7 @@ docker compose pull
 docker compose up -d
 ```
 
-Coming from the Python version (v1, before the TypeScript rewrite)? Then it takes one more step: [Upgrading from the Python version](#upgrading-from-the-python-version).
+Coming from the Python version (v1, before the TypeScript rewrite)? Then it takes one more step: [Upgrading from the Python version](docs/upgrading.md#upgrading-from-the-python-version).
 
 If the bot still says it has no login (or that settings are missing) right after a successful setup (Fedora/RHEL with SELinux, when it was started before the setup), recreate its container: `docker compose up -d --force-recreate`.
 
@@ -136,37 +136,9 @@ The bot signs its own device with the account's cross-signing keys. The setup ta
 - **To restore them later** (skipped in setup, lost data): `docker compose run --rm -it scrobbler node src/restore_keys.ts`, then restart the bot.
 - **Keys but no recovery key:** start the bot once with `CROSS_SIGNING_ALLOW_RESET=1` (add `environment: [CROSS_SIGNING_ALLOW_RESET=1]` to the service, remove it afterwards). On matrix.org the log then shows a link: open it, log in as the bot, approve the reset, restart the bot. Everyone who verified the bot has to verify it again.
 
-**After a reinstall** (or lost data), log the bot's old sessions out: in Element logged in as the bot, Settings → Sessions, sign out every session but the current one (after [upgrading from the Python version](#upgrading-from-the-python-version): the old Python session, once the new version works). Otherwise they can show as unverified sessions of the bot.
+**After a reinstall** (or lost data), log the bot's old sessions out: in Element logged in as the bot, Settings → Sessions, sign out every session but the current one (after [upgrading from the Python version](docs/upgrading.md#upgrading-from-the-python-version): the old Python session, once the new version works). Otherwise they can show as unverified sessions of the bot.
 
 **Verifying the bot (recommended)** adds the green shield. Log in to Element as the bot in a separate browser or private window (skip this if it is still logged in; if Element asks to verify that session, use the recovery key, **never "Reset"**). Then in your own Element open the bot's profile → **Verify**, accept in the bot's session and compare the emoji. You can log that session out afterwards.
-
-## Upgrading from the Python version
-
-Version 2 is a TypeScript rewrite (`@vector-im/matrix-bot-sdk` instead of `matrix-nio`; Node 24 runs the source directly, no build step). It does the same as before, with the same `config/config.toml`, the same `data/scrobbler.db` (linked Last.fm accounts, queue) and the same `data/credentials.json`, so **nobody has to link Last.fm again**. The one thing that can't carry over is the E2EE session: the Python version's keys (`data/crypto_store`) don't fit the new library, so the bot logs in as a **new device** of the same Matrix account.
-
-What the setup does when it finds a Python install (`data/credentials.json` or `data/crypto_store`, no `data/bot-sdk/`):
-
-1. asks once for the bot's **password** (not stored; or give it in the `SCROBBLER_BOT_PASSWORD` environment variable, or on standard input), logs in as a new device and keeps its login and keys in `data/bot-sdk/`;
-2. signs the new device with the account's existing cross-signing keys from `data/cross_signing_keys.json`, so users see the same green shield without verifying again. If that file is missing, it says what to do (give the recovery key, or replace the keys);
-3. **leaves every Python file as it is** and does not log the old device out, so going back works.
-
-If the setup is interrupted after the login, run it again: it carries on with the same new device and does not make another one.
-
-```bash
-docker compose pull
-docker compose down                                         # stop the old bot first
-docker compose run --rm -it scrobbler node src/setup.ts    # asks for the password
-docker compose up -d
-docker compose logs -f
-```
-
-Without Docker (see [docs/install-raw.md](docs/install-raw.md)): `git pull`, `npm ci`, `node src/setup.ts`, then restart the service (the unit now runs `node src/main.ts`).
-
-When the new version works, remove the Python version's device: in Element, logged in as the bot, Settings → Sessions → the old `scrobbler` session (its ID is in `data/device_id`) → Sign out. The setup prints the ID.
-
-**Going back to the Python version** (before you remove its device): stop the new bot and start the old one again. With Docker, pin the last Python image in `docker-compose.yml` (`image: ghcr.io/oolaapleur/matrix-element-call-scrobbler:20ae847f62e8ce249f74efd63478b191511c71f0`) and `docker compose up -d`; without Docker, `git checkout v1.0.0` (the Python code) and start the old unit. Its `data/` files are untouched and the database is shared, so plays queued by either version are not lost. Never run both at the same time.
-
-Good to know: the first start of the new device only has the room keys shared after it appeared. The music bot's current key session is shared with it when the music bot sends its next message; if the first track after the switch is missed, that is why.
 
 ## License
 
