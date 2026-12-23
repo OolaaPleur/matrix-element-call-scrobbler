@@ -316,6 +316,11 @@ describe("scrobbler end to end", () => {
     writeFileSync(join(empty, "data", "credentials.json"), JSON.stringify({ lastfm_api_key: "k", lastfm_shared_secret: "s", encryption_key: KEY }));
     const p = runProc("node", ["src/main.ts"], botEnv({ SCROBBLER_DATA_DIR: join(empty, "data"), SCROBBLER_LOG_DIR: join(empty, "logs") }), ROOT);
     assert.equal(await p.exited, 78);
-    assert.match(p.text(), /Run the setup first/);
+    assert.match(p.text(), /No login at .*Run the setup first/);
+    // the same folder with a Python login in it: an upgrade, and the message says so
+    writeFileSync(join(empty, "data", "credentials.json"), JSON.stringify({ access_token: "syt_old", lastfm_api_key: "k", lastfm_shared_secret: "s", encryption_key: KEY }));
+    const up = runProc("node", ["src/main.ts"], botEnv({ BOT_IN_DOCKER: "1", SCROBBLER_DATA_DIR: join(empty, "data"), SCROBBLER_LOG_DIR: join(empty, "logs") }), ROOT);
+    assert.equal(await up.exited, 78);
+    assert.match(up.text(), /version 1 \(Python\)[\s\S]*docker compose run --rm -it scrobbler node src\/setup\.ts/);
   });
 });

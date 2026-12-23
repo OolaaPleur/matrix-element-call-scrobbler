@@ -1,4 +1,5 @@
 // matrix-element-call-scrobbler: scrobbles the music bot's tracks to Last.fm for linked room members.
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ScrobblerBot } from "./bot.ts";
 import { ConfigError, DATA_DIR, ROOT, SDK_DIR, loadConfig } from "./config.ts";
@@ -36,6 +37,26 @@ installProcessGuards(() => void shutdown(1, "uncaught exception"));
 process.on("SIGTERM", () => void shutdown(0, "SIGTERM"));
 process.on("SIGINT", () => void shutdown(0, "SIGINT"));
 
+/** Why the bot can't start without a login, and what to type. After an upgrade from the Python version it says so. */
+function noLoginMessage(): string {
+  const docker = Boolean(process.env["BOT_IN_DOCKER"]);
+  const setup = docker ? "docker compose run --rm -it scrobbler node src/setup.ts" : "node src/setup.ts";
+  let python = existsSync(join(DATA_DIR, "crypto_store"));
+  try {
+    python ||= typeof JSON.parse(readFileSync(join(DATA_DIR, "credentials.json"), "utf8")).access_token === "string";
+  } catch { /* no such file: a new install */ }
+  if (!python) return `No login at ${credentialsPath(SDK_DIR)}. Run the setup first: ${setup} (see the README).`;
+  return [
+    "This is version 2 of the bot, and its data is from version 1 (Python).",
+    "Nothing is lost: settings, linked Last.fm accounts and the scrobble queue are kept.",
+    "Run the setup first, once (it asks for the bot's password):",
+    "",
+    ...(docker ? ["  docker compose down", `  ${setup}`, "  docker compose up -d"] : ["  (stop the bot)", `  ${setup}`, "  (start the bot)"]),
+    "",
+    "Details, and how to stay on version 1: README, \"Upgrading from the Python version\".",
+  ].join("\n");
+}
+
 async function main(): Promise<void> {
   // 78 (EX_CONFIG): systemd must not restart-loop on something only the user can fix (RestartPreventExitStatus=78)
   let cfg;
@@ -46,7 +67,7 @@ async function main(): Promise<void> {
     return void (await shutdown(78, "configuration"));
   }
   if (!credentialsExist(SDK_DIR)) {
-    log.error(`No login at ${credentialsPath(SDK_DIR)}. Run the setup first: ${process.env["BOT_IN_DOCKER"] ? "docker compose run --rm -it scrobbler node src/setup.ts" : "node src/setup.ts"} (see "Upgrading from the Python version" in the README if you ran the Python bot before).`);
+    log.error(noLoginMessage());
     return void (await shutdown(78, "not logged in"));
   }
 
