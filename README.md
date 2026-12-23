@@ -8,7 +8,7 @@ A Matrix bot that scrobbles what [matrix-element-call-musicbot](https://github.c
 ## Contents
 
 - [How It Works](#how-it-works)
-- [Setup](#setup) · [optional settings](#optional-settings) · [without Docker](docs/install-raw.md)
+- [Setup](#setup) · [optional settings](#optional-settings) · [on Windows](docs/install-windows.md) · [without Docker](docs/install-raw.md)
 - [Upgrading from the Python version](docs/upgrading.md)
 - [User Commands](#user-commands)
 - [Access and Filters](#access-and-filters)
@@ -70,31 +70,11 @@ docker compose run --rm -it scrobbler node src/setup.ts
 docker compose up -d
 ```
 
-### Windows (PowerShell)
-
-Linux is the recommended host for the bot (a server, VPS or home machine that runs 24/7); use Windows only if you have no Linux machine. Tested on Windows 11 Home with Docker Desktop (WSL 2) and Windows PowerShell 5.1.
-
-Git, WSL 2 and Docker Desktop are set up as in the music bot's [Prerequisites on Windows](https://github.com/OolaaPleur/matrix-element-call-musicbot#prerequisites-on-windows) (three `winget`/`wsl` commands and a reboot). Docker Desktop must be running (*Engine running*) whenever you use `docker` or the bot runs; otherwise docker fails with `failed to connect to the docker API at npipe:////./pipe/docker_engine`.
-
-```powershell
-git clone https://github.com/OolaaPleur/matrix-element-call-scrobbler
-Set-Location .\matrix-element-call-scrobbler
-
-# optional, only to change settings (the defaults work without this file):
-Copy-Item .\config\config.example.toml .\config\config.toml
-notepad .\config\config.toml
-
-docker compose run --rm -it scrobbler node src/setup.ts
-docker compose up -d
-docker compose logs -f
-```
-
-Updating and changing setup's answers work with the same commands as on Linux.
-
 ### Good to know
 
 - **Back up the `scrobbler_data` volume** (setup values, linked accounts, scrobble queue, E2EE and cross-signing keys): without it the bot logs in as a new device (and, without the storage key, every user has to link Last.fm again). After switching the bot to another account, `data/previous-account-<date>/` holds the old account's keys; delete it once the new account works.
 - Build it yourself: uncomment `build: .` in `docker-compose.yml` and run `docker compose up -d --build`.
+- On Windows: [docs/install-windows.md](docs/install-windows.md).
 - Without Docker: [docs/install-raw.md](docs/install-raw.md), including a systemd unit.
 
 ### Optional settings
@@ -103,7 +83,11 @@ Filters and timings live in `config/config.toml` (copied from `config/config.exa
 
 ## User Commands
 
-Any user in a room with the bot can link their own Last.fm account; they never share credentials with the bot owner.
+Any user in a room with the bot can link their own Last.fm account; they never share credentials with the bot owner. To link it:
+
+1. Write `!fm link` in the room. The bot answers with a Last.fm link.
+2. Open the link, log in to Last.fm and allow access.
+3. Write `!fm confirm`. From now on, what the music bot plays while you are in the call is scrobbled to your account.
 
 | Command | Description |
 |---------|-------------|
