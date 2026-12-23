@@ -12,7 +12,7 @@ A Matrix bot that scrobbles what [matrix-element-call-musicbot](https://github.c
 - [Upgrading from the Python version](docs/upgrading.md)
 - [User Commands](#user-commands)
 - [Access and Filters](#access-and-filters)
-- [Device Verification](#device-verification)
+- [Device verification](docs/e2ee.md)
 - Developer notes: [CLAUDE.md](CLAUDE.md)
 
 ## How It Works
@@ -27,9 +27,11 @@ You need:
 - a [Last.fm API account](https://www.last.fm/api/account/create) (free): its API key and shared secret;
 - the music bot in the same room(s), with `scrobbler_events = true` in the `[bot]` section of its `config.toml` (off by default).
 
-`src/setup.ts` asks once for everything: the bot's user ID and password (the password is not stored), your user ID (the bot joins rooms you invite it to; Enter to skip), the music bot's user ID, the Last.fm key and secret, the key that encrypts the linked Last.fm accounts (Enter for a new one) and the account's recovery key ([Device Verification](#device-verification)). It keeps them in `data/credentials.json` (mode 600), so there is no config to fill in. Run it again if a step failed: done steps are skipped.
+`src/setup.ts` asks once for everything: the bot's user ID and password (the password is not stored), your user ID (the bot joins rooms you invite it to; Enter to skip), the music bot's user ID, the Last.fm key and secret, the key that encrypts the linked Last.fm accounts (Enter for a new one) and the account's recovery key ([Device Verification](docs/e2ee.md)). It keeps them in `data/credentials.json` (mode 600), so there is no config to fill in. Run it again if a step failed: done steps are skipped.
 
 The bot runs from the prebuilt image `ghcr.io/oolaapleur/matrix-element-call-scrobbler` (amd64 and arm64); the clone only provides `docker-compose.yml` and the example config.
+
+Have the **recovery key** of the bot's account ready if you set that account up in Element: setup asks for it, so that the bot's messages don't show as sent from an unverified device. To give the bot a green shield as well, see [Verifying the bot](docs/e2ee.md#verifying-the-bot-recommended).
 
 ### Linux
 
@@ -126,19 +128,6 @@ The bot joins rooms only on invites from `auto_accept_room_invites_from` (setup 
 | `[quality]` | `require_high` | `true` = only tracks whose artist/title came from file tags, not guessed from the video title |
 
 Events with an empty artist or track name are always dropped.
-
-## Device Verification
-
-The bot signs its own device with the account's cross-signing keys. The setup takes care of them, and signs the device right away:
-
-- **The account was set up in Element** (the usual case: Element asked you to set up recovery): setup restores the keys with that **recovery key**.
-- **A fresh account:** the bot creates the keys on first start.
-- **To restore them later** (skipped in setup, lost data): `docker compose run --rm -it scrobbler node src/restore_keys.ts`, then restart the bot.
-- **Keys but no recovery key:** start the bot once with `CROSS_SIGNING_ALLOW_RESET=1` (add `environment: [CROSS_SIGNING_ALLOW_RESET=1]` to the service, remove it afterwards). On matrix.org the log then shows a link: open it, log in as the bot, approve the reset, restart the bot. Everyone who verified the bot has to verify it again.
-
-**After a reinstall** (or lost data), log the bot's old sessions out: in Element logged in as the bot, Settings → Sessions, sign out every session but the current one (after [upgrading from the Python version](docs/upgrading.md#upgrading-from-the-python-version): the old Python session, once the new version works). Otherwise they can show as unverified sessions of the bot.
-
-**Verifying the bot (recommended)** adds the green shield. Log in to Element as the bot in a separate browser or private window (skip this if it is still logged in; if Element asks to verify that session, use the recovery key, **never "Reset"**). Then in your own Element open the bot's profile → **Verify**, accept in the bot's session and compare the emoji. You can log that session out afterwards.
 
 ## License
 
