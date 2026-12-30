@@ -1,6 +1,6 @@
 {
   "name": "matrix-element-call-scrobbler",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "private": true,
   "type": "module",
   "engines": {
@@ -14,12 +14,12 @@
     "test:unit": "node --test --test-force-exit test/unit.test.ts test/parity.test.ts"
   },
   "dependencies": {
-    "@matrix-org/matrix-sdk-crypto-nodejs": "0.7.0",
-    "@vector-im/matrix-bot-sdk": "0.12.0"
+    "@matrix-org/matrix-sdk-crypto-nodejs": "0.8.0",
+    "@vector-im/matrix-bot-sdk": "0.12.1"
   },
   "devDependencies": {
-    "@types/node": "24.19.4",
-    "typescript": "7.0.2"
+    "@types/node": "24.19.5",
+    "typescript": "7.1.2"
   },
   "overrides": {
     "domutils": "4.1.2"
